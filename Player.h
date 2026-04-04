@@ -1,0 +1,55 @@
+#ifndef PLAYER_H
+#define PLAYER_H
+
+#include "Character.h"
+
+enum class PlayerRace { SHADE, DROW, VAMPIRE, TROLL, GOBLIN };
+
+class Player : public Character {
+    PlayerRace raceType;
+    int gold;
+
+public:
+    Player(PlayerRace race)
+        : Character(0, 0, 0, "", '@'), raceType(race), gold(0) {
+        switch (race) {
+            case PlayerRace::SHADE: hp = maxHp = 125; atk = 25; def = 25; name = "Shade"; break;
+            case PlayerRace::DROW:  hp = maxHp = 150; atk = 25; def = 15; name = "Drow"; break;
+            case PlayerRace::VAMPIRE: hp = maxHp = 50; atk = 25; def = 25; name = "Vampire"; maxHp = 999999; break; // practically no max
+            case PlayerRace::TROLL: hp = maxHp = 120; atk = 25; def = 15; name = "Troll"; break;
+            case PlayerRace::GOBLIN: hp = maxHp = 110; atk = 15; def = 20; name = "Goblin"; break;
+        }
+    }
+
+    PlayerRace getRace() const { return raceType; }
+    int getGold() const { return gold; }
+    void addGold(int g) { gold += g; }
+
+    void endTurn() {
+        if (raceType == PlayerRace::TROLL) {
+            hp += 5;
+            if (hp > maxHp) hp = maxHp;
+        }
+    }
+
+    void onHit(Character& enemy) {
+        if (raceType == PlayerRace::VAMPIRE) {
+            // Section 2.2: Vampires gain 5 HP on hit, but lose 5 HP against Dwarves
+            if (enemy.getSymbol() == 'W') hp -= 5;
+            else hp += 5;
+            // No max HP for Vampire
+        }
+    }
+
+    float getPotionMagnifier() const {
+        return (raceType == PlayerRace::DROW) ? 1.5f : 1.0f;
+    }
+
+    void onKill() {
+        if (raceType == PlayerRace::GOBLIN) {
+            gold += 5;
+        }
+    }
+};
+
+#endif

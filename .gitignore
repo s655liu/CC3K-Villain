@@ -1,0 +1,15 @@
+# CC3K-Villain Git Ignore
+
+# Ignore project specifications
+cc3k-villain.pdf
+*.pdf
+
+# Ignore build artifacts
+cc3k.exe
+*.exe
+*.o
+
+# Ignore temporary/log files
+*.log
+build_error.txt
+nul

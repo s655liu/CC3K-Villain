@@ -1,0 +1,24 @@
+#ifndef ITEM_H
+#define ITEM_H
+
+#include <string>
+
+class Item {
+protected:
+    int x, y;
+    char symbol;
+    std::string name;
+
+public:
+    Item(int x, int y, char symbol, std::string name)
+        : x(x), y(y), symbol(symbol), name(name) {}
+
+    virtual ~Item() {}
+
+    int getX() const { return x; }
+    int getY() const { return y; }
+    char getSymbol() const { return symbol; }
+    std::string getName() const { return name; }
+};
+
+#endif
