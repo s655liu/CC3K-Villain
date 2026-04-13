@@ -15,7 +15,7 @@ public:
     static const int HEIGHT = 25;
 
     Floor();
-    void initLayout();
+    void initLayout(int floorNum);
     void reset();
 
     Cell getCell(int x, int y) const;

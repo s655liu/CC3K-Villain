@@ -12,6 +12,7 @@ class Treasure : public Item {
 public:
     Treasure(int x, int y, GoldType type)
         : Item(x, y, 'G', "Gold"), type(type) {
+        collectible = (type != GoldType::DRAGON_HOARD);
         switch (type) {
             case GoldType::SMALL:          value = 1; break;
             case GoldType::NORMAL:         value = 2; break;
@@ -22,6 +23,11 @@ public:
 
     int getValue() const { return value; }
     GoldType getType() const { return type; }
+    bool isCollectible() const { return collectible; }
+    void setCollectible(bool c) { collectible = c; }
+
+private:
+    bool collectible;
 };
 
 #endif

@@ -25,6 +25,17 @@ public:
     int getGold() const { return gold; }
     void addGold(int g) { gold += g; }
 
+    int getAtk() const { return atk + atkBoost; }
+    int getDef() const { return def + defBoost; }
+
+    void addAtkBoost(int a) { atkBoost += a; if (atk + atkBoost < 0) atkBoost = -atk; }
+    void addDefBoost(int d) { defBoost += d; if (def + defBoost < 0) defBoost = -def; }
+    
+    void resetBoosts() {
+        atkBoost = 0;
+        defBoost = 0;
+    }
+
     void endTurn() {
         if (raceType == PlayerRace::TROLL) {
             hp += 5;
@@ -50,6 +61,10 @@ public:
             gold += 5;
         }
     }
+
+private:
+    int atkBoost = 0;
+    int defBoost = 0;
 };
 
 #endif

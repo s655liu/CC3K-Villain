@@ -9,7 +9,9 @@ class CC3KVillain : public olc::PixelGameEngine {
     bool inMenu = true;
     int tileSize = 48;
     int viewDistance = 15; 
-    enum class InputMode { MOVE, POTION } mode = InputMode::MOVE;
+    enum class InputMode { MOVE, POTION, ATTACK } mode = InputMode::MOVE;
+    olc::Renderable sprCover;
+    bool bShowCover = true;
     olc::vf2d vCameraPos = { 0, 0 };
     std::map<char, olc::Renderable> sprAssets;
     float fTotalTime = 0.0f;
@@ -35,8 +37,6 @@ private:
         DrawDecal({(float)statsX, (float)statsY + 40}, sprAssets['G'].Decal(), {gScale, gScale});
         DrawString((int32_t)statsX + 45, (int32_t)statsY + 48, std::to_string(p->getGold()), olc::YELLOW, 2u);
         
-        DrawString((int32_t)statsX, (int32_t)statsY + 90, "FLOOR: " + std::to_string(game.getFloorNumber()), olc::CYAN, 2u);
-        
         // HP Bar
         DrawString((int32_t)statsX, (int32_t)statsY + 140, "HP:", olc::WHITE, 2u);
         DrawRect((int32_t)statsX + 60, (int32_t)statsY + 140, 230, 25, olc::GREY);
@@ -56,18 +56,24 @@ private:
         if (mode == InputMode::POTION) {
             log = "--- POTION MODE ---\nDIRECTIONS (WASD) TO DRINK\nOR ESC TO CANCEL";
             DrawRect(statsX, statsY + 300, 310, 250, olc::RED);
+        } else if (mode == InputMode::ATTACK) {
+            log = "--- ATTACK MODE ---\nDIRECTIONS (WASD) TO ATTACK\nOR ESC TO CANCEL";
+            DrawRect(statsX, statsY + 300, 310, 250, olc::RED);
         }
         DrawString((int32_t)statsX + 5, (int32_t)statsY + 305, log, olc::WHITE, 1u);
         
         // Controls hint
         DrawString(statsX, statsY + 580, "WASD / ARROWS - MOVE", olc::GREY, 1);
         DrawString(statsX, statsY + 600, "QEZC - DIAGONALS", olc::GREY, 1);
-        DrawString(statsX, statsY + 620, "R - RESTART | U - POTION", olc::GREY, 1);
+        DrawString(statsX, statsY + 620, "F - ATTACK | U - POTION", olc::WHITE, 1);
+        DrawString(statsX, statsY + 640, "R - RESTART | SPACE - WAIT", olc::GREY, 1);
     }
 
 public:
     bool OnUserCreate() override {
         srand((unsigned int)time(NULL));
+
+        sprCover.Load("assets/cc3k.png");
 
         auto LoadM = [&](char sym, std::string path, bool mask = true) {
             sprAssets[sym].Load(path);
@@ -76,11 +82,10 @@ public:
                 olc::Pixel key = s->GetPixel(0, 0); // Use corner as key
                 for (int i = 0; i < s->width * s->height; i++) {
                     olc::Pixel& p = s->GetData()[i];
-                    // Remove corner color-key
-                    if (p == key) p = olc::BLANK;
-                    // Also remove "near-white" and common checkers
-                    else if (p.r > 200 && p.g > 200 && p.b > 200) p = olc::BLANK;
-                    else if (p.r == 192 && p.g == 192 && p.b == 192) p = olc::BLANK;
+                    // Remove corner color-key (handling slight variation)
+                    if (std::abs(p.r - key.r) < 10 && std::abs(p.g - key.g) < 10 && std::abs(p.b - key.b) < 10) p = olc::BLANK;
+                    // Also remove "near-white" background often found in assets
+                    else if (p.r > 230 && p.g > 230 && p.b > 230) p = olc::BLANK;
                 }
                 sprAssets[sym].Decal()->Update(); 
             }
@@ -112,31 +117,58 @@ public:
     }
 
     bool OnUserUpdate(float fElapsedTime) override {
+        fTotalTime += fElapsedTime;
+
         if (inMenu) {
             Clear(olc::BLACK);
-            DrawString(300, 80, "CHAMBER CRAWLER 3000", olc::YELLOW, 3);
-            DrawString(450, 120, "VILLAIN PREMIUM EDITION", olc::RED, 1);
             
-            // Menu Selection
-            DrawString(350, 200, "SELECT YOUR RACE:", olc::WHITE, 2);
-            DrawString(350, 250, "1: SHADE (Default)", olc::CYAN, 2);
-            DrawString(350, 280, "2: DROW (Strong Potions)", olc::CYAN, 2);
-            DrawString(350, 310, "3: VAMPIRE (Gain HP on Hit)", olc::CYAN, 2);
-            DrawString(350, 340, "4: TROLL (HP Regen)", olc::CYAN, 2);
-            DrawString(350, 370, "5: GOBLIN (Steal Gold)", olc::CYAN, 2);
+            // Draw Cover Image
+            if (sprCover.Decal()) {
+                float fScaleX = 1400.0f / (float)sprCover.Sprite()->width;
+                float fScaleY = 800.0f / (float)sprCover.Sprite()->height;
+                // Use the better scale (uniform)
+                float fScale = std::min(fScaleX, fScaleY);
+                olc::vf2d vPos = { (1400.0f - (float)sprCover.Sprite()->width * fScale) / 2.0f, 
+                                  (800.0f - (float)sprCover.Sprite()->height * fScale) / 2.0f };
+                
+                if (bShowCover) {
+                    DrawDecal(vPos, sprCover.Decal(), {fScale, fScale});
+                    
+                    // Pulsing "Press Space or Click to Start" (Using Decal to ensure visibility)
+                    float pulse = (sin(fTotalTime * 4.0f) * 0.5f + 0.5f);
+                    DrawStringDecal({450, 700}, "PRESS SPACE OR CLICK TO START", olc::PixelF(1.0f, 1.0f, 1.0f, pulse), {2.0f, 2.0f});
+                    
+                    if (GetMouse(0).bPressed || GetKey(olc::Key::SPACE).bPressed || GetKey(olc::Key::ENTER).bPressed) {
+                        bShowCover = false;
+                    }
+                    return true;
+                } else {
+                    // Draw as background for menu
+                    DrawDecal(vPos, sprCover.Decal(), {fScale, fScale}, olc::Pixel(80, 80, 100));
+                }
+            }
 
-            // Scale menu character
-            float mScale = 256.0f / (float)sprAssets['@'].Sprite()->width;
-            DrawDecal({950, 220}, sprAssets['@'].Decal(), {mScale, mScale});
+            // Menu Text (Using Decal-based drawing so they appear OVER the cover decal)
+            DrawStringDecal({300, 80}, "CHAMBER CRAWLER 3000", olc::YELLOW, {3.0f, 3.0f});
+            DrawStringDecal({450, 120}, "VILLAIN PREMIUM EDITION", olc::RED, {1.5f, 1.5f});
             
-            DrawString(400, 500, "Press a key (1-5) to start", olc::GREY, 1);
+            // Menu Selection Box
+            FillRectDecal({330, 180}, {500, 240}, olc::Pixel(0, 0, 0, 200));
+            DrawStringDecal({350, 200}, "SELECT YOUR RACE:", olc::WHITE, {2.0f, 2.0f});
+            DrawStringDecal({350, 250}, "1: SHADE (Default)", olc::CYAN, {2.0f, 2.0f});
+            DrawStringDecal({350, 280}, "2: DROW (Strong Potions)", olc::CYAN, {2.0f, 2.0f});
+            DrawStringDecal({350, 310}, "3: VAMPIRE (Gain HP on Hit)", olc::CYAN, {2.0f, 2.0f});
+            DrawStringDecal({350, 340}, "4: TROLL (HP Regen)", olc::CYAN, {2.0f, 2.0f});
+            DrawStringDecal({350, 370}, "5: GOBLIN (Steal Gold)", olc::CYAN, {2.0f, 2.0f});
+
+            DrawStringDecal({400, 500}, "Press a key (1-5) to start", olc::YELLOW, {1.0f, 1.0f});
 
             auto start = [&](PlayerRace race) {
                 game.startGame(race);
                 inMenu = false;
                 // Snap camera immediately
                 auto p = game.getFloor().getPlayer();
-                vCameraPos = { (float)p->getX() * tileSize, (float)p->getY() * tileSize };
+                if (p) vCameraPos = { (float)p->getX() * tileSize, (float)p->getY() * tileSize };
             };
 
             if (GetKey(olc::Key::K1).bPressed) start(PlayerRace::SHADE);
@@ -148,17 +180,12 @@ public:
             // Mouse selection
             if (GetMouse(0).bPressed) {
                 int mx = GetMouseX(), my = GetMouseY();
-                // Check if click is within the menu text area
                 if (mx > 340 && mx < 800) {
                     if (my >= 245 && my < 275) start(PlayerRace::SHADE);
                     else if (my >= 275 && my < 305) start(PlayerRace::DROW);
                     else if (my >= 305 && my < 335) start(PlayerRace::VAMPIRE);
                     else if (my >= 335 && my < 365) start(PlayerRace::TROLL);
                     else if (my >= 365 && my < 400) start(PlayerRace::GOBLIN);
-                }
-                // Check if click is on the character sprite (starts with Shade)
-                if (mx >= 950 && mx <= 1206 && my >= 220 && my <= 476) {
-                    start(PlayerRace::SHADE);
                 }
             }
             
@@ -167,10 +194,10 @@ public:
 
         if (game.isGameOver()) {
             Clear(olc::BLACK);
-            DrawString(300, 300, "GAME OVER", olc::RED, 10);
-            DrawString(300, 450, game.getLog(), olc::WHITE, 2);
-            DrawString(300, 550, "Press R to Return to Menu", olc::YELLOW, 2);
-            if (GetKey(olc::Key::R).bPressed) inMenu = true;
+            DrawStringDecal({300, 300}, "GAME OVER", olc::RED, {10.0f, 10.0f});
+            DrawStringDecal({300, 450}, game.getLog(), olc::WHITE, {2.0f, 2.0f});
+            DrawStringDecal({300, 550}, "Press R to Return to Menu", olc::YELLOW, {2.0f, 2.0f});
+            if (GetKey(olc::Key::R).bPressed) { inMenu = true; bShowCover = true; }
             return true;
         }
 
@@ -200,28 +227,33 @@ public:
             return olc::vf2d(world.x - vCameraPos.x + viewW, world.y - vCameraPos.y + viewH);
         };
 
-        // Action Input
+        // Action Input (WASD, Arrows, Numpad, Diagonals)
         int dx = 0, dy = 0;
-        if (GetKey(olc::Key::UP).bPressed || GetKey(olc::Key::W).bPressed) dy = -1;
-        else if (GetKey(olc::Key::DOWN).bPressed || GetKey(olc::Key::S).bPressed) dy = 1;
-        else if (GetKey(olc::Key::LEFT).bPressed || GetKey(olc::Key::A).bPressed) dx = -1;
-        else if (GetKey(olc::Key::RIGHT).bPressed || GetKey(olc::Key::D).bPressed) dx = 1;
-        else if (GetKey(olc::Key::Q).bPressed) { dx = -1; dy = -1; }
-        else if (GetKey(olc::Key::E).bPressed) { dx = 1; dy = -1; }
-        else if (GetKey(olc::Key::Z).bPressed) { dx = -1; dy = 1; }
-        else if (GetKey(olc::Key::C).bPressed) { dx = 1; dy = 1; }
+        if (GetKey(olc::Key::UP).bPressed || GetKey(olc::Key::W).bPressed || GetKey(olc::Key::NP8).bPressed) dy = -1;
+        else if (GetKey(olc::Key::DOWN).bPressed || GetKey(olc::Key::S).bPressed || GetKey(olc::Key::NP2).bPressed) dy = 1;
+        else if (GetKey(olc::Key::LEFT).bPressed || GetKey(olc::Key::A).bPressed || GetKey(olc::Key::NP4).bPressed) dx = -1;
+        else if (GetKey(olc::Key::RIGHT).bPressed || GetKey(olc::Key::D).bPressed || GetKey(olc::Key::NP6).bPressed) dx = 1;
+        else if (GetKey(olc::Key::Q).bPressed || GetKey(olc::Key::NP7).bPressed) { dx = -1; dy = -1; }
+        else if (GetKey(olc::Key::E).bPressed || GetKey(olc::Key::NP9).bPressed) { dx = 1; dy = -1; }
+        else if (GetKey(olc::Key::Z).bPressed || GetKey(olc::Key::NP1).bPressed) { dx = -1; dy = 1; }
+        else if (GetKey(olc::Key::C).bPressed || GetKey(olc::Key::NP3).bPressed) { dx = 1; dy = 1; }
 
         if (dx != 0 || dy != 0) {
             if (mode == InputMode::POTION) {
                 game.usePotion(dx, dy);
+                mode = InputMode::MOVE;
+            } else if (mode == InputMode::ATTACK) {
+                auto p = game.getFloor().getPlayer();
+                game.attackEnemy(p->getX() + dx, p->getY() + dy);
                 mode = InputMode::MOVE;
             } else {
                 game.movePlayer(dx, dy);
             }
         }
 
-        if (GetKey(olc::Key::R).bPressed) inMenu = true;
+        if (GetKey(olc::Key::R).bPressed) { inMenu = true; bShowCover = true; }
         if (GetKey(olc::Key::U).bPressed) mode = InputMode::POTION;
+        if (GetKey(olc::Key::F).bPressed && mode != InputMode::ATTACK) mode = InputMode::ATTACK;
         if (GetKey(olc::Key::ESCAPE).bPressed) mode = InputMode::MOVE;
 
         // Space/Period to WAIT

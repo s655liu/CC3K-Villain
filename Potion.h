@@ -19,11 +19,11 @@ public:
         
         switch (type) {
             case PotionType::RH: player.setHP(player.getHP() + (int)(10 * multiplier)); break;
-            case PotionType::BA: player.addAtk((int)(5 * multiplier)); break;
-            case PotionType::BD: player.addDef((int)(5 * multiplier)); break;
+            case PotionType::BA: player.addAtkBoost((int)(5 * multiplier)); break;
+            case PotionType::BD: player.addDefBoost((int)(5 * multiplier)); break;
             case PotionType::PH: player.setHP(player.getHP() - (int)(10 * multiplier)); break;
-            case PotionType::WA: player.addAtk(-(int)(5 * multiplier)); break;
-            case PotionType::WD: player.addDef(-(int)(5 * multiplier)); break;
+            case PotionType::WA: player.addAtkBoost(-(int)(5 * multiplier)); break;
+            case PotionType::WD: player.addDefBoost(-(int)(5 * multiplier)); break;
         }
         discovered = true;
     }
