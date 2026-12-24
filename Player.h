@@ -13,11 +13,11 @@ public:
     Player(PlayerRace race)
         : Character(0, 0, 0, "", '@'), raceType(race), gold(0) {
         switch (race) {
-            case PlayerRace::SHADE: hp = maxHp = 125; atk = 25; def = 25; name = "Shade"; break;
-            case PlayerRace::DROW:  hp = maxHp = 150; atk = 25; def = 15; name = "Drow"; break;
-            case PlayerRace::VAMPIRE: hp = maxHp = 50; atk = 25; def = 25; name = "Vampire"; maxHp = 999999; break; // practically no max
-            case PlayerRace::TROLL: hp = maxHp = 120; atk = 25; def = 15; name = "Troll"; break;
-            case PlayerRace::GOBLIN: hp = maxHp = 110; atk = 15; def = 20; name = "Goblin"; break;
+            case PlayerRace::SHADE:   hp = maxHp = 125; atk = 25; def = 25; name = "Shade"; break;
+            case PlayerRace::DROW:    hp = maxHp = 150; atk = 25; def = 15; name = "Drow"; break;
+            case PlayerRace::VAMPIRE: hp = 50; maxHp = 0; atk = 25; def = 25; name = "Vampire"; break; // 0 = no max HP
+            case PlayerRace::TROLL:   hp = maxHp = 120; atk = 25; def = 15; name = "Troll"; break;
+            case PlayerRace::GOBLIN:  hp = maxHp = 110; atk = 15; def = 20; name = "Goblin"; break;
         }
     }
 
@@ -25,8 +25,9 @@ public:
     int getGold() const { return gold; }
     void addGold(int g) { gold += g; }
 
-    int getAtk() const { return atk + atkBoost; }
-    int getDef() const { return def + defBoost; }
+    bool hasMaxHP() const override { return raceType != PlayerRace::VAMPIRE; }
+    int getAtk() const override { return atk + atkBoost; }
+    int getDef() const override { return def + defBoost; }
 
     void addAtkBoost(int a) { atkBoost += a; if (atk + atkBoost < 0) atkBoost = -atk; }
     void addDefBoost(int d) { defBoost += d; if (def + defBoost < 0) defBoost = -def; }
@@ -37,18 +38,16 @@ public:
     }
 
     void endTurn() {
-        if (raceType == PlayerRace::TROLL) {
-            hp += 5;
-            if (hp > maxHp) hp = maxHp;
+        if (!isDead() && raceType == PlayerRace::TROLL) {
+            setHP(hp + 5);
         }
     }
 
     void onHit(Character& enemy) {
         if (raceType == PlayerRace::VAMPIRE) {
-            // Section 2.2: Vampires gain 5 HP on hit, but lose 5 HP against Dwarves
-            if (enemy.getSymbol() == 'W') hp -= 5;
-            else hp += 5;
-            // No max HP for Vampire
+            // Vampires gain 5 HP on hit, but lose 5 HP against Dwarves
+            if (enemy.getSymbol() == 'W') setHP(hp - 5);
+            else setHP(hp + 5);
         }
     }
 

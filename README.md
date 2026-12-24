@@ -38,9 +38,11 @@ Once compiled, launch the game with:
 
 ## ⌨️ Controls
 
-- **Movement**: `WASD`, `Arrow Keys`, or `Numpad` (including diagonals).
+- **Movement**: `WASD`, `Arrow Keys`, `QEZC` (diagonals), or `Numpad` (including diagonals).
+- **Attack**: Walk into an enemy, or press `F` then a direction key.
+- **Use Potion**: Press `U` then a direction key to consume an adjacent potion (`Esc` to cancel).
 - **Wait**: `.` (period) or `Spacebar` to skip a turn.
-- **Use Potion**: Press `U` then a direction key to consume a potion.
+- **Restart**: Press `R` to return to the menu and start a new run.
 - **Mouse**: 
   - Click adjacent tiles to move.
   - Use the mouse in the Main Menu to select your hero race.

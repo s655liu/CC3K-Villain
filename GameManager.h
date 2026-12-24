@@ -9,6 +9,7 @@ class GameManager {
     int floorNumber;
     std::string latestLog;
     bool gameOver;
+    bool victory;
 
 public:
     GameManager();
@@ -16,19 +17,21 @@ public:
     void nextFloor();
     void movePlayer(int dx, int dy);
     void attackEnemy(int x, int y);
-    void usePotion(int x, int y);
+    void usePotion(int dx, int dy);
+    void waitTurn();
     
     void enemyTurn();
-    void checkLevelUp();
 
     const Floor& getFloor() const { return currentFloor; }
     std::string getLog() const { return latestLog; }
     bool isGameOver() const { return gameOver; }
+    bool isVictory() const { return victory; }
     int getFloorNumber() const { return floorNumber; }
 
 private:
+    bool isTileOccupied(int x, int y) const;
+    bool findRandomFreeFloorTile(int& outX, int& outY) const;
     void spawnEntities();
-    void generateFloor();
 };
 
 #endif

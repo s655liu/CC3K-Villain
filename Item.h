@@ -2,6 +2,7 @@
 #define ITEM_H
 
 #include <string>
+#include <utility>
 
 class Item {
 protected:
@@ -11,9 +12,9 @@ protected:
 
 public:
     Item(int x, int y, char symbol, std::string name)
-        : x(x), y(y), symbol(symbol), name(name) {}
+        : x(x), y(y), symbol(symbol), name(std::move(name)) {}
 
-    virtual ~Item() {}
+    virtual ~Item() = default;
 
     int getX() const { return x; }
     int getY() const { return y; }

@@ -8,6 +8,7 @@ cc3k-villain.pdf
 cc3k.exe
 *.exe
 *.o
+*.d
 
 # Ignore temporary/log files
 *.log

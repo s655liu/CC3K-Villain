@@ -2,11 +2,12 @@
 # Uses MinGW/GCC to build the olcPixelGameEngine project
 
 CXX = g++
-CXXFLAGS = -O3 -Wall -std=c++20
+CXXFLAGS = -O3 -Wall -Wextra -std=c++20 -MMD -MP
 LIBS = -luser32 -lgdi32 -lopengl32 -lgdiplus -lShlwapi -ldwmapi -static-libgcc -static-libstdc++
 
 SRCS = main.cpp Floor.cpp GameManager.cpp Enemy.cpp
 OBJS = $(SRCS:.cpp=.o)
+DEPS = $(SRCS:.cpp=.d)
 TARGET = cc3k.exe
 
 # Smart cleanup: Force use of cmd /C for 'del' as it is a shell builtin
@@ -22,10 +23,11 @@ all: $(TARGET)
 
 $(TARGET): $(OBJS)
 	$(CXX) $(OBJS) -o $(TARGET) $(LIBS)
-	-$(RM) $(OBJS)
 
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+-include $(DEPS)
+
 clean:
-	-$(RM) $(OBJS) $(TARGET)
+	-$(RM) $(OBJS) $(DEPS) $(TARGET)

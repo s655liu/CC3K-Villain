@@ -1,31 +1,68 @@
 #include "GameManager.h"
 #include "Potion.h"
 #include "Treasure.h"
-#include <cmath>
-#include <algorithm>
-
 #include "Enemy.h"
+#include <cmath>
+#include <cstdlib>
+#include <algorithm>
+#include <vector>
 
-GameManager::GameManager() : floorNumber(1), gameOver(false) {}
+GameManager::GameManager() : floorNumber(1), gameOver(false), victory(false) {}
+
+bool GameManager::isTileOccupied(int x, int y) const {
+    auto p = currentFloor.getPlayer();
+    if (p && p->getX() == x && p->getY() == y) return true;
+    for (const auto& item : currentFloor.getItems()) {
+        if (item->getX() == x && item->getY() == y) return true;
+    }
+    for (const auto& enemy : currentFloor.getEnemies()) {
+        if (!enemy->isDead() && enemy->getX() == x && enemy->getY() == y) return true;
+    }
+    return false;
+}
+
+bool GameManager::findRandomFreeFloorTile(int& outX, int& outY) const {
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        int x = rand() % Floor::WIDTH;
+        int y = rand() % Floor::HEIGHT;
+        if (currentFloor.getCell(x, y).getType() == CellType::FLOOR && !isTileOccupied(x, y)) {
+            outX = x;
+            outY = y;
+            return true;
+        }
+    }
+    // Fallback deterministic scan so we never infinite-loop
+    std::vector<std::pair<int, int>> candidates;
+    for (int y = 0; y < Floor::HEIGHT; ++y) {
+        for (int x = 0; x < Floor::WIDTH; ++x) {
+            if (currentFloor.getCell(x, y).getType() == CellType::FLOOR && !isTileOccupied(x, y)) {
+                candidates.emplace_back(x, y);
+            }
+        }
+    }
+    if (candidates.empty()) return false;
+    auto chosen = candidates[rand() % candidates.size()];
+    outX = chosen.first;
+    outY = chosen.second;
+    return true;
+}
 
 void GameManager::startGame(PlayerRace race) {
     floorNumber = 1;
     gameOver = false;
+    victory = false;
     Enemy::setMerchantsHostile(false);
     
     currentFloor.reset();
     currentFloor.initLayout(floorNumber);
+    currentFloor.setPlayer(nullptr);
     
     auto player = std::make_shared<Player>(race);
+    int px = 0, py = 0;
+    if (findRandomFreeFloorTile(px, py)) {
+        player->setPosition(px, py);
+    }
     currentFloor.setPlayer(player);
-    
-    // Spawn player in a random floor tile
-    int px, py;
-    do {
-        px = rand() % Floor::WIDTH;
-        py = rand() % Floor::HEIGHT;
-    } while (currentFloor.getCell(px, py).getType() != CellType::FLOOR);
-    player->setPosition(px, py);
 
     spawnEntities();
     latestLog = "Loaded Floor " + std::to_string(floorNumber) + ". Welcome, " + player->getName() + "!";
@@ -37,15 +74,13 @@ void GameManager::nextFloor() {
     
     currentFloor.reset();
     currentFloor.initLayout(floorNumber);
-    currentFloor.setPlayer(p);
+    currentFloor.setPlayer(nullptr);
     
-    // Spawn player in a random floor tile
-    int px, py;
-    do {
-        px = rand() % Floor::WIDTH;
-        py = rand() % Floor::HEIGHT;
-    } while (currentFloor.getCell(px, py).getType() != CellType::FLOOR);
-    p->setPosition(px, py);
+    int px = 0, py = 0;
+    if (findRandomFreeFloorTile(px, py)) {
+        p->setPosition(px, py);
+    }
+    currentFloor.setPlayer(p);
 
     spawnEntities();
     p->resetBoosts();
@@ -53,68 +88,76 @@ void GameManager::nextFloor() {
 }
 
 void GameManager::spawnEntities() {
+    // Stairway (never overlaps player)
+    int sx = 0, sy = 0;
+    if (findRandomFreeFloorTile(sx, sy)) {
+        currentFloor.setCell(sx, sy, CellType::STAIRWAY);
+    }
+
     // 10 Potions
     for (int i = 0; i < 10; ++i) {
-        int x, y;
-        do { x = rand() % Floor::WIDTH; y = rand() % Floor::HEIGHT; } 
-        while (currentFloor.getCell(x, y).getType() != CellType::FLOOR);
-        currentFloor.addItem(std::make_shared<Potion>(x, y, (PotionType)(rand() % 6)));
+        int x = 0, y = 0;
+        if (!findRandomFreeFloorTile(x, y)) break;
+        currentFloor.addItem(std::make_shared<Potion>(x, y, static_cast<PotionType>(rand() % 6)));
     }
 
-    // 10 Gold piles
+    // 10 Gold piles (Small, Normal, or Dragon Hoard with a linked Dragon; no random Merchant Hoards)
     for (int i = 0; i < 10; ++i) {
-        int x, y;
-        do { x = rand() % Floor::WIDTH; y = rand() % Floor::HEIGHT; } 
-        while (currentFloor.getCell(x, y).getType() != CellType::FLOOR);
-        currentFloor.addItem(std::make_shared<Treasure>(x, y, (GoldType)(rand() % 4)));
-    }
+        int x = 0, y = 0;
+        if (!findRandomFreeFloorTile(x, y)) break;
 
-    // 20 Enemies
-    for (int i = 0; i < 20; ++i) {
-        int x, y;
-        do { x = rand() % Floor::WIDTH; y = rand() % Floor::HEIGHT; } 
-        while (currentFloor.getCell(x, y).getType() != CellType::FLOOR || (x == currentFloor.getPlayer()->getX() && y == currentFloor.getPlayer()->getY()));
-        
-        EnemyRace race = (EnemyRace)(rand() % 7);
-        // Section 2.2: Dragon spawn logic
-        if (race == EnemyRace::DRAGON) {
-            // Find a spot for the hoard first
-            int hx = x, hy = y;
-            currentFloor.addItem(std::make_shared<Treasure>(hx, hy, GoldType::DRAGON_HOARD));
-            // Find an adjacent spot for the Dragon
-            int dx = 0, dy = 0;
-            bool foundDragonSpot = false;
-            for(int ox=-1; ox<=1; ++ox) {
-                for(int oy=-1; oy<=1; ++oy) {
+        int roll = rand() % 10;
+        GoldType gType = (roll < 5) ? GoldType::NORMAL : (roll < 8 ? GoldType::SMALL : GoldType::DRAGON_HOARD);
+
+        if (gType == GoldType::DRAGON_HOARD) {
+            // Find an unoccupied adjacent floor tile for the guarding Dragon
+            std::vector<std::pair<int, int>> adjSpots;
+            for (int ox = -1; ox <= 1; ++ox) {
+                for (int oy = -1; oy <= 1; ++oy) {
                     if (ox == 0 && oy == 0) continue;
-                    if (currentFloor.getCell(hx + ox, hy + oy).getType() == CellType::FLOOR) {
-                        dx = hx + ox; dy = hy + oy;
-                        foundDragonSpot = true;
-                        break;
+                    int dx = x + ox, dy = y + oy;
+                    if (currentFloor.getCell(dx, dy).getType() == CellType::FLOOR && !isTileOccupied(dx, dy)) {
+                        adjSpots.emplace_back(dx, dy);
                     }
                 }
-                if (foundDragonSpot) break;
             }
-            if (foundDragonSpot) {
-                currentFloor.addEnemy(std::make_shared<Enemy>(EnemyRace::DRAGON));
-                currentFloor.getEnemies().back()->setPosition(dx, dy);
+            if (!adjSpots.empty()) {
+                auto hoard = std::make_shared<Treasure>(x, y, GoldType::DRAGON_HOARD);
+                currentFloor.addItem(hoard);
+
+                auto spot = adjSpots[rand() % adjSpots.size()];
+                auto dragon = std::make_shared<Enemy>(EnemyRace::DRAGON);
+                dragon->setPosition(spot.first, spot.second);
+                dragon->setGuardedHoard(hoard);
+                currentFloor.addEnemy(dragon);
+            } else {
+                // Fallback to collectible normal gold so no un-unlockable hoard is left behind
+                currentFloor.addItem(std::make_shared<Treasure>(x, y, GoldType::NORMAL));
             }
         } else {
-            currentFloor.addEnemy(std::make_shared<Enemy>(race));
-            currentFloor.getEnemies().back()->setPosition(x, y);
+            currentFloor.addItem(std::make_shared<Treasure>(x, y, gType));
         }
     }
-    
-    // Stairway
-    int sx, sy;
-    do { sx = rand() % Floor::WIDTH; sy = rand() % Floor::HEIGHT; } 
-    while (currentFloor.getCell(sx, sy).getType() != CellType::FLOOR);
-    currentFloor.setCell(sx, sy, CellType::STAIRWAY);
+
+    // 20 Mobile Enemies (Dragons are spawned alongside their hoards above)
+    static const EnemyRace mobileRaces[] = {
+        EnemyRace::HUMAN, EnemyRace::DWARF, EnemyRace::ELF,
+        EnemyRace::ORC, EnemyRace::MERCHANT, EnemyRace::HALFLING
+    };
+    for (int i = 0; i < 20; ++i) {
+        int x = 0, y = 0;
+        if (!findRandomFreeFloorTile(x, y)) break;
+        EnemyRace race = mobileRaces[rand() % 6];
+        auto enemy = std::make_shared<Enemy>(race);
+        enemy->setPosition(x, y);
+        currentFloor.addEnemy(enemy);
+    }
 }
 
 void GameManager::movePlayer(int dx, int dy) {
     if (gameOver) return;
     auto p = currentFloor.getPlayer();
+    if (!p) return;
     int nx = p->getX() + dx;
     int ny = p->getY() + dy;
 
@@ -123,15 +166,28 @@ void GameManager::movePlayer(int dx, int dy) {
     if (!currentFloor.getCell(nx, ny).isWalkable()) return;
 
     // 2. Combat Check
-    bool attacked = false;
     for (auto& enemy : currentFloor.getEnemies()) {
         if (!enemy->isDead() && enemy->getX() == nx && enemy->getY() == ny) {
             attackEnemy(nx, ny);
-            attacked = true;
-            break;
+            return; // Attack took the turn
         }
     }
-    if (attacked) return; // Attack took the turn
+
+    // 2b. Blocking Item Check (Potions & guarded Dragon Hoards cannot be walked onto)
+    for (const auto& item : currentFloor.getItems()) {
+        if (item->getX() == nx && item->getY() == ny) {
+            if (std::dynamic_pointer_cast<Potion>(item)) {
+                latestLog = "A potion is there! Press U + direction to drink it.";
+                return;
+            }
+            if (auto gold = std::dynamic_pointer_cast<Treasure>(item)) {
+                if (!gold->isCollectible()) {
+                    latestLog = "The Dragon Hoard is protected! Slay its Dragon first.";
+                    return;
+                }
+            }
+        }
+    }
 
     // 3. Update Position
     p->setPosition(nx, ny);
@@ -141,6 +197,7 @@ void GameManager::movePlayer(int dx, int dy) {
     if (currentFloor.getCell(nx, ny).getType() == CellType::STAIRWAY) {
         if (floorNumber >= 5) {
             gameOver = true;
+            victory = true;
             latestLog = "VICTORY! You conquered the dungeon with " + std::to_string(p->getGold()) + " gold!";
             return;
         } else {
@@ -150,21 +207,23 @@ void GameManager::movePlayer(int dx, int dy) {
     }
 
     // 5. Item Interaction (Auto-pickup Gold)
+    int pickedGold = 0;
     for (auto it = currentFloor.getItems().begin(); it != currentFloor.getItems().end(); ) {
         auto item = *it;
         if (item->getX() == nx && item->getY() == ny) {
             if (auto gold = std::dynamic_pointer_cast<Treasure>(item)) {
                 if (gold->isCollectible()) {
-                    p->addGold(gold->getValue());
-                    latestLog = "Player picked up Gold (+" + std::to_string(gold->getValue()) + ")!";
+                    pickedGold += gold->getValue();
                     it = currentFloor.getItems().erase(it);
                     continue;
-                } else {
-                    latestLog = "The Dragon Hoard is protected!";
                 }
             }
         }
         ++it;
+    }
+    if (pickedGold > 0) {
+        p->addGold(pickedGold);
+        latestLog = "Player picked up Gold (+" + std::to_string(pickedGold) + ")!";
     }
 
     // 6. End Player Turn (Enemies move)
@@ -172,10 +231,20 @@ void GameManager::movePlayer(int dx, int dy) {
 }
 
 void GameManager::attackEnemy(int x, int y) {
+    if (gameOver) return;
     auto p = currentFloor.getPlayer();
+    if (!p) return;
+
     for (auto& enemy : currentFloor.getEnemies()) {
         if (!enemy->isDead() && enemy->getX() == x && enemy->getY() == y) {
-            // Section 2.2: Halfling has 50% chance to cause player to miss.
+            // Attacking any Merchant immediately makes all Merchants hostile
+            if (enemy->getRace() == EnemyRace::MERCHANT && !Enemy::areMerchantsHostile()) {
+                Enemy::setMerchantsHostile(true);
+                for (auto& e : currentFloor.getEnemies()) {
+                    if (e->getRace() == EnemyRace::MERCHANT) e->setHostile(true);
+                }
+            }
+
             if (enemy->isEvading()) {
                 latestLog = "Player attacks " + enemy->getName() + " but MISSES!";
             } else {
@@ -183,37 +252,56 @@ void GameManager::attackEnemy(int x, int y) {
                 enemy->takeDamage(dmg);
                 p->onHit(*enemy);
                 latestLog = "Player deals " + std::to_string(dmg) + " damage to " + enemy->getName() + ".";
+
+                if (p->isDead()) {
+                    gameOver = true;
+                    latestLog += "\nYOU DIED. Game Over.";
+                    return;
+                }
                 
                 if (enemy->isDead()) {
                     latestLog += " " + enemy->getName() + " is slain!";
                     p->onKill(); // Goblin bonus
                     
-                    // Section 2.2: Enemy-specific death drops
                     if (enemy->getRace() == EnemyRace::HUMAN) {
-                        currentFloor.addItem(std::make_shared<Treasure>(enemy->getX(), enemy->getY(), GoldType::NORMAL));
-                        currentFloor.addItem(std::make_shared<Treasure>(enemy->getX(), enemy->getY(), GoldType::NORMAL));
+                        int ex = enemy->getX(), ey = enemy->getY();
+                        // Place second normal pile on a free adjacent tile if available; otherwise drop a single 4-gold hoard
+                        bool placedSecond = false;
+                        for (int ox = -1; ox <= 1 && !placedSecond; ++ox) {
+                            for (int oy = -1; oy <= 1 && !placedSecond; ++oy) {
+                                if (ox == 0 && oy == 0) continue;
+                                int ax = ex + ox, ay = ey + oy;
+                                if (currentFloor.getCell(ax, ay).getType() == CellType::FLOOR && !isTileOccupied(ax, ay)) {
+                                    currentFloor.addItem(std::make_shared<Treasure>(ex, ey, GoldType::NORMAL));
+                                    currentFloor.addItem(std::make_shared<Treasure>(ax, ay, GoldType::NORMAL));
+                                    placedSecond = true;
+                                }
+                            }
+                        }
+                        if (!placedSecond) {
+                            currentFloor.addItem(std::make_shared<Treasure>(ex, ey, GoldType::MERCHANT_HOARD));
+                        }
                     } else if (enemy->getRace() == EnemyRace::MERCHANT) {
                         currentFloor.addItem(std::make_shared<Treasure>(enemy->getX(), enemy->getY(), GoldType::MERCHANT_HOARD));
-                        Enemy::setMerchantsHostile(true);
-                        for (auto& e : currentFloor.getEnemies()) {
-                            if (e->getRace() == EnemyRace::MERCHANT) e->setHostile(true);
-                        }
                     } else if (enemy->getRace() == EnemyRace::DRAGON) {
-                        // Unprotect nearby dragon hoards
-                        for (auto& item : currentFloor.getItems()) {
-                            if (auto g = std::dynamic_pointer_cast<Treasure>(item)) {
-                                if (g->getType() == GoldType::DRAGON_HOARD) {
-                                    if (std::abs(g->getX() - enemy->getX()) <= 1 && std::abs(g->getY() - enemy->getY()) <= 1) {
+                        if (auto hoard = enemy->getGuardedHoard()) {
+                            hoard->setCollectible(true);
+                        } else {
+                            // Fallback if hoard wasn't explicitly linked
+                            for (auto& item : currentFloor.getItems()) {
+                                if (auto g = std::dynamic_pointer_cast<Treasure>(item)) {
+                                    if (g->getType() == GoldType::DRAGON_HOARD &&
+                                        std::abs(g->getX() - enemy->getX()) <= 1 &&
+                                        std::abs(g->getY() - enemy->getY()) <= 1) {
                                         g->setCollectible(true);
                                     }
                                 }
                             }
                         }
                     } else {
-                        // Section 2.2: Halfling/Dwarf/Elf/Orc drop gold directly
                         int val = (rand() % 2 == 0) ? 1 : 2;
                         p->addGold(val);
-                        latestLog += " (+ " + std::to_string(val) + " gold)";
+                        latestLog += " (+" + std::to_string(val) + " gold)";
                     }
                 }
             }
@@ -221,10 +309,13 @@ void GameManager::attackEnemy(int x, int y) {
             return;
         }
     }
+    latestLog = "Nothing to attack there.";
 }
 
 void GameManager::usePotion(int dx, int dy) {
+    if (gameOver) return;
     auto p = currentFloor.getPlayer();
+    if (!p) return;
     int nx = p->getX() + dx;
     int ny = p->getY() + dy;
 
@@ -232,10 +323,15 @@ void GameManager::usePotion(int dx, int dy) {
         auto item = *it;
         if (item->getX() == nx && item->getY() == ny) {
             if (auto pot = std::dynamic_pointer_cast<Potion>(item)) {
-                // Section 2.3.1: All potions have effect magnified by race (Drow)
+                std::string potName = pot->getTypeName();
                 pot->use(*p);
-                latestLog = "Player used " + pot->getName() + "!";
+                latestLog = "Player used " + potName + "!";
                 currentFloor.getItems().erase(it);
+                if (p->isDead()) {
+                    gameOver = true;
+                    latestLog += "\nYOU DIED. Game Over.";
+                    return;
+                }
                 enemyTurn();
                 return;
             }
@@ -244,11 +340,19 @@ void GameManager::usePotion(int dx, int dy) {
     latestLog = "No potion there!";
 }
 
+void GameManager::waitTurn() {
+    if (gameOver) return;
+    latestLog = "Player waits.";
+    enemyTurn();
+}
+
 void GameManager::enemyTurn() {
+    if (gameOver) return;
     auto p = currentFloor.getPlayer();
+    if (!p) return;
     auto& enemies = currentFloor.getEnemies();
 
-    // Section 2.2: Sort enemies by position (row-by-row, left-to-right)
+    // Sort enemies by position (row-by-row, left-to-right)
     std::sort(enemies.begin(), enemies.end(), [](const std::shared_ptr<Enemy>& a, const std::shared_ptr<Enemy>& b) {
         if (a->getY() != b->getY()) return a->getY() < b->getY();
         return a->getX() < b->getX();
@@ -257,30 +361,20 @@ void GameManager::enemyTurn() {
     for (auto& enemy : enemies) {
         if (enemy->isDead()) continue;
         
-        // Section 2.2: Hostility & Attack Logic
         bool inRange = std::abs(enemy->getX() - p->getX()) <= 1 && std::abs(enemy->getY() - p->getY()) <= 1;
         
-        // Section 2.2: Dragon specific hostility (guards hoard)
         bool dragonAggro = false;
         if (enemy->getRace() == EnemyRace::DRAGON) {
-            for (auto& item : currentFloor.getItems()) {
-                if (auto g = std::dynamic_pointer_cast<Treasure>(item)) {
-                    if (g->getType() == GoldType::DRAGON_HOARD) {
-                        // Guards hoard within 1 block radius of hoard
-                        bool nextToHoard = std::abs(g->getX() - enemy->getX()) <= 1 && std::abs(g->getY() - enemy->getY()) <= 1;
-                        if (nextToHoard && std::abs(g->getX() - p->getX()) <= 1 && std::abs(g->getY() - p->getY()) <= 1) {
-                            dragonAggro = true;
-                            break;
-                        }
-                    }
+            if (auto hoard = enemy->getGuardedHoard()) {
+                if (std::abs(hoard->getX() - p->getX()) <= 1 && std::abs(hoard->getY() - p->getY()) <= 1) {
+                    dragonAggro = true;
                 }
             }
         }
 
         if ((inRange || dragonAggro) && enemy->isHostile()) {
-            // Sector 2.2: Elf gets two attacks against every race except drow.
             int attacks = (enemy->getRace() == EnemyRace::ELF && p->getRace() != PlayerRace::DROW) ? 2 : 1;
-            for(int i=0; i<attacks; ++i) {
+            for (int i = 0; i < attacks; ++i) {
                 if (enemy->willHit()) {
                     int dmg = enemy->calculateDamageTo(*p);
                     p->takeDamage(dmg);
@@ -294,22 +388,21 @@ void GameManager::enemyTurn() {
                     latestLog += "\n" + enemy->getName() + " misses attack.";
                 }
             }
-        } else if (!inRange && enemy->getRace() != EnemyRace::DRAGON) {
-            // Random move
-            int attempts = 10;
-            while (attempts--) {
-                int r = rand() % 4;
-                int dx = (r == 0) ? 1 : (r == 1) ? -1 : 0;
-                int dy = (r == 2) ? 1 : (r == 3) ? -1 : 0;
-                int nx = enemy->getX() + dx;
-                int ny = enemy->getY() + dy;
-                if (currentFloor.getCell(nx, ny).getType() == CellType::FLOOR) {
-                    bool occupied = false;
-                    for(auto& other : enemies) if(!other->isDead() && other->getX() == nx && other->getY() == ny) occupied = true;
-                    if(!occupied && !(nx == p->getX() && ny == p->getY())) {
-                        enemy->setPosition(nx, ny);
-                        break;
-                    }
+        } else if ((!inRange || !enemy->isHostile()) && enemy->getRace() != EnemyRace::DRAGON) {
+            // Random 8-directional move onto unoccupied floor tile
+            static const int dirs[8][2] = {
+                {-1, -1}, {0, -1}, {1, -1},
+                {-1,  0},          {1,  0},
+                {-1,  1}, {0,  1}, {1,  1}
+            };
+            int start = rand() % 8;
+            for (int step = 0; step < 8; ++step) {
+                int idx = (start + step) % 8;
+                int nx = enemy->getX() + dirs[idx][0];
+                int ny = enemy->getY() + dirs[idx][1];
+                if (currentFloor.getCell(nx, ny).getType() == CellType::FLOOR && !isTileOccupied(nx, ny)) {
+                    enemy->setPosition(nx, ny);
+                    break;
                 }
             }
         }
